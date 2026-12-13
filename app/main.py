@@ -1,34 +1,55 @@
+# 导入异步与标准库模块
 import asyncio
 import json
 import logging
 import time
-
-from sqlalchemy import select
-
-from app.db.mysql import AsyncSessionLocal, Base, engine
-from app.models.audit import ChatAuditLog
-
-logger = logging.getLogger(__name__)
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+# 导入轻量中文分词库，用于在服务启动阶段预热词典，消除首次混合检索冷启动抖动
+import jieba
+
+# 导入 FastAPI 核心组件、流式响应、文件响应与静态资源挂载器
 from fastapi import Depends, FastAPI
-from fastapi.responses import StreamingResponse
-from openai import APITimeoutError, AsyncOpenAI
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+# 导入 OpenAI 超时异常类
+from openai import APITimeoutError
+
+# 导入 Pydantic 模型定义工具
 from pydantic import BaseModel, Field
 
-from app.api.auth import (
-    router as auth_router,
-)
+# 导入 SQLAlchemy 异步查询构造器
+from sqlalchemy import select
+
+# 导入认证路由组、RAG 知识库路由组与排障 Agent 路由组
+from app.api.agent import router as agent_router
+from app.api.auth import router as auth_router
+from app.api.rag import router as rag_router
+
+# 导入全局配置、全局单例 LLM 客户端、JWT 鉴权与 RBAC 守卫
 from app.core.config import settings
+from app.core.llm import llm_client
 from app.core.security import get_current_user, require_roles
-from app.core.security import get_current_user, require_roles
+
+# 导入独立的 MySQL 审计日志落库函数、数据库会话与 Redis 限流组件
+from app.db.audit_repo import save_audit_log
+from app.db.mysql import AsyncSessionLocal, Base, engine
 from app.db.redis_client import check_rate_limit, redis_client
 
-llm_client = AsyncOpenAI(
-    api_key=settings.llm_api_key,
-    base_url=settings.llm_base_url,
-    timeout=30.0,  # 30秒超时，避免大模型卡死接口
-)
+# 导入对话审计日志 ORM 模型
+from app.models.audit import ChatAuditLog
+
+# 导入云端 Embedding 异步客户端、Rerank 异步客户端以及 Qdrant 初始化函数与客户端
+from app.rag.embedder import embedding_client
+from app.rag.reranker import rerank_client
+from app.rag.vector_store import ensure_collection, qdrant_client
+
+# 定义主应用日志记录器
+logger = logging.getLogger(__name__)
+
+# 复用依赖注入声明
 current_user_dependency = Depends(get_current_user)
 admin_dependency = Depends(require_roles("admin"))
 
@@ -40,18 +61,40 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)  # 创建 ORM 表结构（如果不存在）
     logger.info("Redis与MySQL连接池初始化成功")
-
+    # 启动时确保 Qdrant 集合与 allowed_roles / doc_id 索引已初始化就绪
+    await ensure_collection()
+    # 在工作线程中预热 jieba 分词词典，消除首次混合检索约 380ms 的冷启动抖动
+    await asyncio.to_thread(jieba.initialize)
+    logger.info("Qdrant 集合初始化与 jieba 词典预热完成")
     yield  # <--- 分界线：服务正常运行期间停在这里接待请求
 
-    # 【Ctrl+C / kill -15 优雅停机时执行 1 次】释放底层连接池
+    # 【Ctrl+C / kill -15 优雅停机时执行 1 次】释放全部底层连接池，避免资源泄漏
     await redis_client.aclose()
     await llm_client.close()
     await engine.dispose()
-    logger.info("已优雅关闭 Redis、MySQL 与 LLM 连接池")
+    await qdrant_client.close()
+    await embedding_client.close()
+    await rerank_client.aclose()
+    logger.info("已优雅关闭 Redis、MySQL、LLM、Qdrant、Embedding 与 Rerank 连接池")
 
 
-app = FastAPI(title="AegisOps API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="AegisOps API", version="0.3.0", lifespan=lifespan)
 app.include_router(auth_router)  # 注册 auth.py 的路由到主应用
+app.include_router(rag_router)  # 将 RAG 知识库路由挂载到 FastAPI 主应用
+app.include_router(agent_router)  # 将 LangGraph 排障 Agent 路由挂载到 FastAPI 主应用
+
+# 挂载极简静态资源目录（零构建链单文件 Web UI）
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/", include_in_schema=False)
+async def serve_web_ui() -> FileResponse:
+    """
+    返回 AegisOps 极简演示控制台首页。
+    """
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 class ChatRequest(BaseModel):
@@ -62,25 +105,6 @@ class ChatRequest(BaseModel):
 async def health_check():
     redis_ok = await redis_client.ping()
     return {"status": "ok", "redis": redis_ok}
-
-
-async def save_audit_log(
-    user_role: str, query: str, answer: str, status: str, latency_ms: float
-) -> None:
-    async with AsyncSessionLocal() as session:
-        try:
-            log = ChatAuditLog(
-                user_role=user_role,
-                query=query,
-                answer_preview=answer[:200],
-                status=status,
-                latency_ms=round(latency_ms, 2),
-            )
-            session.add(log)
-            await session.commit()
-        except Exception as e:
-            await session.rollback()  # 写库失败必须显式回滚事务，保护连接池干净
-            logger.error("审计日志写入 MySQL 失败（已回滚）| err=%s", e)
 
 
 async def real_llm_stream(req: ChatRequest, user_role: str):
@@ -133,8 +157,8 @@ async def real_llm_stream(req: ChatRequest, user_role: str):
             {"error": "大模型响应超时，请稍后重试"}, ensure_ascii=False
         )
         yield f"event: error\ndata: {err_payload}\n\n"
-    except Exception as e:
-        logger.exception("LLM 流式调用未知异常: %s", e)
+    except Exception:
+        logger.exception("LLM 流式调用未知异常")
         await save_audit_log(
             user_role,
             req.query,

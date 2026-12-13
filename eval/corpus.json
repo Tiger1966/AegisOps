@@ -1,0 +1,110 @@
+[
+  {
+    "doc_id": "ops-public-001",
+    "title": "办公网 Wi-Fi 与内网 VPN 接入指南",
+    "allowed_roles": ["guest", "dev", "admin"],
+    "content": "员工首次接入公司办公网需连接 SSID 为 Aegis-Corp 的无线网络。若远程办公需连接内网 VPN，请使用工号和域密码登录企业 VPN 客户端并完成短信二次验证。忘记域密码请联系 IT 服务台重置，严禁向他人共享个人账号或明文保存凭据。"
+  },
+  {
+    "doc_id": "ops-public-002",
+    "title": "员工信息安全合规与钓鱼邮件上报规范",
+    "allowed_roles": ["guest", "dev", "admin"],
+    "content": "所有员工如收到疑似钓鱼邮件、伪造财务通知或异常附件，必须在发现后 15 分钟内转发至安全应急邮箱 sec-report@aegisops.local，严禁点击邮件内的未知链接或输入域账号密码。办公账号口令长度不得少于 12 位且每 90 天强制更新一次。"
+  },
+  {
+    "doc_id": "ops-public-003",
+    "title": "办公终端软件白名单与 USB 存储管控说明",
+    "allowed_roles": ["guest", "dev", "admin"],
+    "content": "公司办公终端仅允许通过内网软件中心（HTTPS 端口 8443）安装经安全评估的白名单软件，禁止私自下载未经签名的第三方安装包。所有办公电脑默认禁用普通 USB 存储写入功能，因业务需要使用加密 U 盘须在 OA 提交审批并绑定设备序列号。"
+  },
+  {
+    "doc_id": "ops-dev-001",
+    "title": "生产环境 Redis 超时与 FastAPI 异步阻塞排查手册",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当 FastAPI 接口 P95 延迟飙升时，首先检查 async def 路由中是否误用了同步阻塞调用（如 time.sleep 或同步 requests）。若 Redis 连接超时，需核查 redis.asyncio 是否配置了 socket_timeout=1.0 与 Fail-Open 降级策略，并通过 docker logs aegisops-redis 与 ss -tlnp 排查连接数和端口监听状态。"
+  },
+  {
+    "doc_id": "ops-dev-002",
+    "title": "网关鉴权异常与熔断排障记录",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当内网 API 网关返回错误码 ERR_AEGIS_7042 时，代表上游签名时钟偏移超过 30 秒且令牌校验触发熔断。处置步骤：1. 登录网关节点执行 chronyc tracking 检查 NTP 时钟同步状态；2. 执行强制校时后重载网关公钥证书缓存；3. 观察错误码 ERR_AEGIS_7042 是否在 1 分钟内清零。"
+  },
+  {
+    "doc_id": "ops-dev-003",
+    "title": "MySQL 行锁等待超时排查与处置指南",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当数据库写入接口频繁抛出错误码 MYSQL_LOCK_1205（InnoDB Lock wait timeout exceeded）时，说明存在长事务或未走索引的更新语句锁住了热点行。默认 innodb_lock_wait_timeout 为 50 秒。排查步骤：执行 SHOW ENGINE INNODB STATUS 与查询 performance_schema.data_lock_waits 定位阻塞源事务 trx_mysql_thread_id，确认无业务风险后终止异常长事务并补充联合索引。"
+  },
+  {
+    "doc_id": "ops-dev-004",
+    "title": "Kubernetes 容器内存溢出被杀排查指南",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当 Kubernetes 业务 Pod 频繁重启且状态出现 OOM_KILL_137（Exit Code 137 / OOMKilled）时，表示容器内存占用突破 cgroup 上限被内核 OOM Killer 强制终止。排查步骤：执行 kubectl describe pod 查看 Last State，并在宿主机运行 dmesg -T | grep -i oom 核对内存峰值；随后导出堆快照定位内存泄漏，必要时合理上调 resources.limits.memory。"
+  },
+  {
+    "doc_id": "ops-dev-005",
+    "title": "Nginx 反向代理 502 上游断连排障手册",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当接入层监控告警出现 NGINX_502_UPSTREAM（upstream prematurely closed connection）时，常见原因是后端 Uvicorn 或 Gunicorn worker 进程崩溃、长连接 keepalive_timeout 小于 Nginx 上游保持时间，或接口耗时超过 proxy_read_timeout 60s。排查步骤：核对 Nginx error.log 与上游 worker 日志，将上游 keepalive 超时调大于 Nginx 侧，并为慢接口改用 SSE 流式响应。"
+  },
+  {
+    "doc_id": "ops-dev-006",
+    "title": "支付回调幂等校验失败排障记录",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当交易网关记录错误码 PAY_IDEMPOTENCY_4091 时，表示同一笔外部渠道回调在并发窗口内重复触发幂等冲突。系统依赖 Redis SETNX 分布式锁（TTL 300s）与数据库唯一索引表 pay_callback_dedup 双重去重。排查时需核对渠道流水号是否已被前一次回调成功入账，切勿直接删除去重表记录。"
+  },
+  {
+    "doc_id": "ops-dev-007",
+    "title": "消息队列 Kafka 消费组再均衡风暴排查",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当告警平台触发错误码 KAFKA_REBALANCE_9014 时，表明消费者单批消息处理耗时超过 max.poll.interval.ms（默认 300000ms）或心跳超过 session.timeout.ms（默认 45000ms），引发消费组持续 Rebalance 导致消费停滞。处置方法：降低单次拉取条数 max.poll.records，并将重耗时 IO 逻辑改为异步批处理。"
+  },
+  {
+    "doc_id": "ops-dev-008",
+    "title": "对象存储签名校验失败与跨域排障指南",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当文件直传接口返回错误码 OSS_SIG_4038（SignatureDoesNotMatch）时，优先检查客户端请求头 X-Amz-Date 与服务端时间差是否超过 15 分钟，其次核对预签名 URL 有效期（标准配置 900s）是否已过期，以及存储桶 CORS 配置中的 AllowedHeaders 是否包含前端自定义请求头。"
+  },
+  {
+    "doc_id": "ops-dev-009",
+    "title": "Redis 缓存雪崩与热点 Key 击穿应急预案",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当大量 Redis 缓存 Key 在同一时刻集中过期引发缓存雪崩、导致后端 MySQL CPU 瞬间飙升时，应立即启用三层防护：1. 为缓存 TTL 叠加 60 到 300 秒的随机抖动，打散过期时间；2. 对高频热点 Key 启用进程内互斥锁（singleflight 模式），确保仅单个协程回源查库；3. 开启应用本地二级缓存与限流降级兜底。"
+  },
+  {
+    "doc_id": "ops-dev-010",
+    "title": "HTTPS 证书临期告警与自动续签排障手册",
+    "allowed_roles": ["dev", "admin"],
+    "content": "当线上站点出现 TLS 握手失败或浏览器提示 x509: certificate has expired 时，说明 SSL 证书自动续签任务失败或未重新加载。排查步骤：执行 certbot renew --dry-run 验证 ACME 域名校验链路，检查 Kubernetes Ingress 对应的 TLS Secret 是否已更新为新证书，并在边缘节点执行 nginx -t && nginx -s reload 使新证书生效。"
+  },
+  {
+    "doc_id": "ops-dev-011",
+    "title": "微服务 JWT 签名密钥平滑轮换指南",
+    "allowed_roles": ["dev", "admin"],
+    "content": "在生产环境轮换 JWT 签名密钥时，严禁直接覆盖旧密钥导致全站在线用户集体 401 掉线。标准平滑轮换分为三步：1. 在鉴权网关提前上线包含新旧两个 kid 的验签密钥集合，保持 24 小时双密钥兼容窗口；2. 将签发服务切换为新 kid 签发 Token；3. 待旧 Token 全部自然过期后，再下线旧密钥。"
+  },
+  {
+    "doc_id": "ops-dev-012",
+    "title": "内部监控指标采集端口与健康探针规范",
+    "allowed_roles": ["dev", "admin"],
+    "content": "所有后端微服务必须统一在 9108 端口暴露 Prometheus 指标路径 /metrics，且该端口仅允许内网监控网段访问。容器探针需区分存活探针 Liveness（路径 /healthz）与就绪探针 Readiness（路径 /readyz），单次探针超时时间统一设置为 3 秒，连续失败 3 次触发摘流或重启。"
+  },
+  {
+    "doc_id": "ops-admin-001",
+    "title": "核心 MySQL Root 应急口令与跳板机密钥轮换规程（绝密）",
+    "allowed_roles": ["admin"],
+    "content": "本规程仅限系统管理员查阅。核心数据库 MySQL 应急恢复口令存放于离线保险库 Vault-09，轮换周期为每 30 天一次。执行 Root 密码变更前必须在跳板机 10.0.99.2 留存审计快照，严禁任何 dev 或 guest 角色接触应急凭据。"
+  },
+  {
+    "doc_id": "ops-admin-002",
+    "title": "生产跳板机 Bastion-Core SSH 密钥与 MFA 硬件令牌管理（绝密）",
+    "allowed_roles": ["admin"],
+    "content": "本规范仅限管理员执行。生产核心跳板机 Bastion-Core 禁用密码登录与 RSA-1024 弱密钥，仅允许 ed25519 公钥并强制绑定管理员个人 YubiKey 硬件令牌（资产登记编号 SEC_BASTION_2209）。当常规堡垒机故障时，仅可通过隔离专网的临时应急端口 22022 接入并同步开启全量录屏审计。"
+  },
+  {
+    "doc_id": "ops-admin-003",
+    "title": "生产核心区高危防火墙白名单与零信任放行审批（绝密）",
+    "allowed_roles": ["admin"],
+    "content": "本策略仅限安全与系统管理员查阅。核心数据库网段 10.0.88.0/24 默认受高危阻断规则 FW_CORE_DENY_8801 保护，严禁任何公网地址或研发办公网直连。如确需临时放行，必须提交包含源 IP 与业务工单号的申请，经安全负责人与运维总监双人审批后生效，且防火墙策略将在 4 小时后自动回收。"
+  }
+]

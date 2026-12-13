@@ -1,0 +1,21 @@
+# 排除本地虚拟环境、Git 历史与敏感密钥文件（严禁把 .env 打进镜像）
+.venv/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+
+# 排除 Python 字节码缓存与测试/评测临时产物
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+eval/report.json
+
+# 排除 Docker 编排与文档文件，减小构建上下文体积
+docker-compose.yml
+docker-compose.prod.yml
+deploy/
+README.md

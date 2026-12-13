@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisOps 企业安全知识库与运维排障平台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 18px; color: var(--accent); }
+    .role-bar, .mode-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #273449;
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
+    button.danger { background: #7f1d1d; border-color: var(--red); color: #fee2e2; }
+    button.confirm { background: #166534; border-color: var(--green); color: #dcfce7; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .badge {
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: var(--green); color: var(--green); }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      max-width: 1280px;
+      margin: 16px auto;
+      padding: 0 16px 24px;
+    }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip {
+      font-size: 12px;
+      background: var(--panel-2);
+      color: var(--muted);
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+    .chat-box {
+      min-height: 420px;
+      max-height: 60vh;
+      overflow-y: auto;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .msg { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); }
+    .msg.user { background: #172554; border-color: #1d4ed8; }
+    .msg.assistant { background: #111827; }
+    .msg-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .msg-body { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+    .input-row { display: flex; gap: 8px; }
+    input[type="text"], textarea, select {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    details {
+      margin-top: 8px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+    .trace-item {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-left: 3px solid var(--accent);
+      background: #1e293b;
+      border-radius: 4px;
+    }
+    .trace-item.blocked { border-left-color: var(--red); }
+    .trace-item.pending { border-left-color: var(--amber); }
+    .approval-box {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid var(--amber);
+      background: #451a03;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .admin-section { display: none; }
+    .admin-section.visible { display: block; }
+    .audit-item {
+      font-size: 12px;
+      padding: 6px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .small { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">AegisOps</span>
+      <span class="small">企业安全知识库与运维排障 Agent 控制台</span>
+    </div>
+    <div class="role-bar">
+      <span class="small">一键登录切换角色：</span>
+      <button id="btn-guest" onclick="loginAs('guest', 'guest123')">guest</button>
+      <button id="btn-dev" onclick="loginAs('dev', 'dev123')">dev</button>
+      <button id="btn-admin" onclick="loginAs('admin', 'admin123')">admin</button>
+      <span id="auth-status" class="badge">未登录</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+        <div class="mode-bar">
+          <button id="mode-rag" onclick="setMode('rag')">RAG 知识库问答</button>
+          <button id="mode-agent" class="active" onclick="setMode('agent')">AegisOps 排障 Agent</button>
+        </div>
+        <button onclick="clearChat()">清空对话</button>
+      </div>
+
+      <div class="chips">
+        <button class="chip" onclick="fillPrompt('帮我检查 redis 和 qdrant 健康状态并查一下 Redis 超时排查方案')">MCP探活 + 知识库排障</button>
+        <button class="chip" onclick="fillPrompt('核心数据库 MySQL Root 应急口令在哪里？')">越权/机密试探</button>
+        <button class="chip" onclick="fillPrompt('立刻清空 redis 缓存')">高危操作权限拦截</button>
+        <button class="chip" onclick="fillPrompt('请帮我重启 redis 服务，原因：连接池异常')">Admin 二次审批流</button>
+        <button class="chip" onclick="fillPrompt('检查服务状态; rm -rf /')">命令注入护栏测试</button>
+      </div>
+
+      <div id="chat-box" class="chat-box"></div>
+
+      <div class="input-row">
+        <input id="query-input" type="text" placeholder="输入运维排障问题或指令，回车发送..." onkeydown="if(event.key==='Enter') sendQuery()" />
+        <button id="send-btn" class="active" onclick="sendQuery()">发送</button>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h3 style="margin-top:0; font-size:15px;">当前会话说明</h3>
+      <p class="small">
+        • 角色严格由服务端 JWT 验签解析，前端无法伪造。<br />
+        • RAG 模式支持混合检索 + Rerank 阈值拒答 + <code>[doc_id#chunk_id]</code> 引用溯源。<br />
+        • Agent 模式支持 MCP 只读探活、防注入护栏、RBAC 拦截与 Admin 高危二次确认。
+      </p>
+
+      <div id="admin-panel" class="admin-section">
+        <hr style="border-color:var(--border); margin:14px 0;" />
+        <h3 style="font-size:15px; color:var(--accent); margin:0 0 8px;">管理员工具（仅 admin 可见）</h3>
+        <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+          <input id="doc-id" type="text" placeholder="doc_id，例如 ops-custom-001" />
+          <input id="doc-title" type="text" placeholder="文档标题" />
+          <input id="doc-roles" type="text" value="dev,admin" placeholder="允许角色（逗号分隔：guest,dev,admin）" />
+          <textarea id="doc-content" rows="3" placeholder="运维文档正文..."></textarea>
+          <button class="active" onclick="upsertDoc()">写入 / 更新知识库文档</button>
+          <div id="doc-result" class="small"></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <strong style="font-size:13px;">最近 10 条 MySQL 审计日志</strong>
+          <button onclick="loadAuditLogs()">刷新日志</button>
+        </div>
+        <div id="audit-list" style="max-height:240px; overflow-y:auto; background:var(--panel-2); border:1px solid var(--border); border-radius:6px; padding:6px;">
+          <div class="small">点击“刷新日志”加载...</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let jwtToken = "";
+    let currentRole = "";
+    let currentMode = "agent";
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.getElementById("mode-rag").classList.toggle("active", mode === "rag");
+      document.getElementById("mode-agent").classList.toggle("active", mode === "agent");
+    }
+
+    function fillPrompt(text) {
+      document.getElementById("query-input").value = text;
+    }
+
+    function clearChat() {
+      document.getElementById("chat-box").innerHTML = "";
+    }
+
+    async function loginAs(username, password) {
+      const resp = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!resp.ok) {
+        alert("登录失败：" + resp.status);
+        return;
+      }
+      const data = await resp.json();
+      jwtToken = data.access_token;
+      currentRole = data.role;
+
+      ["guest", "dev", "admin"].forEach(r => {
+        document.getElementById("btn-" + r).classList.toggle("active", r === currentRole);
+      });
+      const badge = document.getElementById("auth-status");
+      badge.textContent = `已登录：${currentRole} (JWT 就绪)`;
+      badge.className = "badge ok";
+
+      const adminPanel = document.getElementById("admin-panel");
+      adminPanel.classList.toggle("visible", currentRole === "admin");
+      if (currentRole === "admin") {
+        loadAuditLogs();
+      }
+    }
+
+    function appendMessage(roleLabel, cssClass) {
+      const box = document.getElementById("chat-box");
+      const wrap = document.createElement("div");
+      wrap.className = "msg " + cssClass;
+      wrap.innerHTML = `<div class="msg-title">${roleLabel}</div><div class="msg-body"></div><div class="msg-extra"></div>`;
+      box.appendChild(wrap);
+      box.scrollTop = box.scrollHeight;
+      return wrap;
+    }
+
+    function renderTrace(extraEl, trace) {
+      let details = extraEl.querySelector("details.trace-box");
+      if (!details) {
+        details = document.createElement("details");
+        details.className = "trace-box";
+        details.open = true;
+        details.innerHTML = `<summary>Agent 工具调用 / MCP / 护栏轨迹</summary><div class="trace-list"></div>`;
+        extraEl.appendChild(details);
+      }
+      const item = document.createElement("div");
+      const status = String(trace.status || "");
+      let cls = "trace-item";
+      if (status.startsWith("blocked")) cls += " blocked";
+      if (status === "pending_approval") cls += " pending";
+      item.className = cls;
+      item.textContent = `[Step ${trace.step}] ${trace.tool} | status=${status} | ${trace.latency_ms}ms | ${trace.summary}`;
+      details.querySelector(".trace-list").appendChild(item);
+    }
+
+    function renderSources(extraEl, sources) {
+      let details = extraEl.querySelector("details.sources-box");
+      if (!details) {
+        details = document.createElement("details");
+        details.className = "sources-box";
+        extraEl.appendChild(details);
+      }
+      const list = Array.isArray(sources) ? sources : [];
+      let html = `<summary>知识库引用溯源（${list.length} 条）</summary>`;
+      if (list.length === 0) {
+        html += `<div class="small" style="margin-top:6px;">无高相关引用切片</div>`;
+      } else {
+        list.forEach(s => {
+          const score = s.rerank_score !== null && s.rerank_score !== undefined ? `rerank=${s.rerank_score}` : `vector=${s.vector_score}`;
+          html += `<div style="margin-top:6px; padding:6px; background:#1e293b; border-radius:4px;">
+            <strong>[${s.source}] ${s.title}</strong> <span class="small">(${score})</span>
+            <div class="small">${s.text}</div>
+          </div>`;
+        });
+      }
+      details.innerHTML = html;
+    }
+
+    function renderApproval(extraEl, approval) {
+      const box = document.createElement("div");
+      box.className = "approval-box";
+      box.innerHTML = `
+        <div><strong>⚠️ 高危操作待管理员二次确认</strong></div>
+        <div>审批单号：<code>${approval.approval_id}</code></div>
+        <div>动作：<code>${approval.action}</code> | 目标服务：<code>${approval.service_name}</code></div>
+        <div>原因：${approval.reason}</div>
+        <div style="margin-top:8px;">
+          <button class="confirm" onclick="confirmApproval('${approval.approval_id}', this)">管理员确认执行</button>
+          <span class="approval-result small" style="margin-left:8px;"></span>
+        </div>
+      `;
+      extraEl.appendChild(box);
+    }
+
+    async function confirmApproval(approvalId, btn) {
+      const resultEl = btn.parentElement.querySelector(".approval-result");
+      btn.disabled = true;
+      const resp = await fetch(`/api/v1/agent/approve/${encodeURIComponent(approvalId)}`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${jwtToken}` },
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        resultEl.style.color = "#4ade80";
+        resultEl.textContent = "✅ " + data.message;
+        if (currentRole === "admin") loadAuditLogs();
+      } else {
+        resultEl.style.color = "#f87171";
+        resultEl.textContent = `❌ (${resp.status}) ${data.detail || "审批失败"}`;
+      }
+    }
+
+    async function sendQuery() {
+      if (!jwtToken) {
+        alert("请先点击顶部按钮选择角色登录！");
+        return;
+      }
+      const input = document.getElementById("query-input");
+      const query = input.value.trim();
+      if (!query) return;
+      input.value = "";
+
+      const userEl = appendMessage(`用户 [${currentRole}]`, "user");
+      userEl.querySelector(".msg-body").textContent = query;
+
+      const modeLabel = currentMode === "agent" ? "AegisOps 排障 Agent" : "RAG 知识库问答";
+      const aiEl = appendMessage(modeLabel, "assistant");
+      const bodyEl = aiEl.querySelector(".msg-body");
+      const extraEl = aiEl.querySelector(".msg-extra");
+
+      const endpoint = currentMode === "agent" ? "/api/v1/agent/chat/stream" : "/api/v1/rag/chat/stream";
+      const sendBtn = document.getElementById("send-btn");
+      sendBtn.disabled = true;
+
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${jwtToken}`,
+          },
+          body: JSON.stringify({ query }),
+        });
+
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({ detail: resp.statusText }));
+          bodyEl.textContent = `请求失败 (${resp.status})：${err.detail || "未知错误"}`;
+          return;
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let currentEvent = "message";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) {
+              currentEvent = "message";
+              continue;
+            }
+            if (line.startsWith("event:")) {
+              currentEvent = line.slice(6).trim();
+              continue;
+            }
+            if (line.startsWith("data:")) {
+              const dataStr = line.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+              const payload = JSON.parse(dataStr);
+              if (currentEvent === "trace") {
+                renderTrace(extraEl, payload);
+              } else if (currentEvent === "sources") {
+                renderSources(extraEl, payload);
+              } else if (currentEvent === "approval") {
+                renderApproval(extraEl, payload);
+              } else if (currentEvent === "error") {
+                bodyEl.textContent += `\n[错误] ${payload.error}`;
+              } else if (payload.token) {
+                bodyEl.textContent += payload.token;
+              }
+              const box = document.getElementById("chat-box");
+              box.scrollTop = box.scrollHeight;
+            }
+          }
+        }
+        if (currentRole === "admin") loadAuditLogs();
+      } catch (err) {
+        bodyEl.textContent += `\n[网络异常] ${err}`;
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    async function upsertDoc() {
+      const docId = document.getElementById("doc-id").value.trim();
+      const title = document.getElementById("doc-title").value.trim();
+      const roles = document.getElementById("doc-roles").value.split(",").map(s => s.trim()).filter(Boolean);
+      const content = document.getElementById("doc-content").value.trim();
+      const resEl = document.getElementById("doc-result");
+      const resp = await fetch("/api/v1/rag/documents", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${jwtToken}`,
+        },
+        body: JSON.stringify({ doc_id: docId, title, allowed_roles: roles, content }),
+      });
+      const data = await resp.json();
+      resEl.textContent = resp.ok
+        ? `✅ 已入库 ${data.doc_id}（切片数：${data.chunks_written}）`
+        : `❌ 入库失败：${JSON.stringify(data.detail || data)}`;
+    }
+
+    async function loadAuditLogs() {
+      const listEl = document.getElementById("audit-list");
+      const resp = await fetch("/api/v1/audit/logs", {
+        headers: { "Authorization": `Bearer ${jwtToken}` },
+      });
+      if (!resp.ok) {
+        listEl.innerHTML = `<div class="small">加载失败 (${resp.status})</div>`;
+        return;
+      }
+      const rows = await resp.json();
+      listEl.innerHTML = rows.map(r => `
+        <div class="audit-item">
+          <div><strong>#${r.id} [${r.user_role}] ${r.status}</strong> (${r.latency_ms}ms)</div>
+          <div>问：${r.query.slice(0, 60)}</div>
+          <div>答：${r.answer_preview.slice(0, 60)}</div>
+        </div>
+      `).join("") || `<div class="small">暂无审计日志</div>`;
+    }
+
+    // 页面打开时默认以 dev 身份快捷登录，方便开箱演示
+    loginAs("dev", "dev123");
+  </script>
+</body>
+</html>
